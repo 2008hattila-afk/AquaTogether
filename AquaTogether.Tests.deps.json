@@ -1,0 +1,104 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v8.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v8.0": {
+      "AquaTogether.Tests/0.2.0": {
+        "dependencies": {
+          "AquaTogether.Client": "0.2.0",
+          "AquaTogether.GameIntegration": "0.2.0",
+          "AquaTogether.Server": "0.2.0"
+        },
+        "runtime": {
+          "AquaTogether.Tests.dll": {}
+        }
+      },
+      "AquaTogether.Client/0.2.0": {
+        "dependencies": {
+          "AquaTogether.Network": "0.2.0",
+          "AquaTogether.Shared": "0.2.0"
+        },
+        "runtime": {
+          "AquaTogether.Client.dll": {
+            "assemblyVersion": "0.2.0",
+            "fileVersion": "0.2.0.0"
+          }
+        }
+      },
+      "AquaTogether.GameIntegration/0.2.0": {
+        "runtime": {
+          "AquaTogether.GameIntegration.dll": {
+            "assemblyVersion": "0.2.0",
+            "fileVersion": "0.2.0.0"
+          }
+        }
+      },
+      "AquaTogether.Network/0.2.0": {
+        "dependencies": {
+          "AquaTogether.Shared": "0.2.0"
+        },
+        "runtime": {
+          "AquaTogether.Network.dll": {
+            "assemblyVersion": "0.2.0",
+            "fileVersion": "0.2.0.0"
+          }
+        }
+      },
+      "AquaTogether.Server/0.2.0": {
+        "dependencies": {
+          "AquaTogether.Network": "0.2.0",
+          "AquaTogether.Shared": "0.2.0"
+        },
+        "runtime": {
+          "AquaTogether.Server.dll": {
+            "assemblyVersion": "0.2.0",
+            "fileVersion": "0.2.0.0"
+          }
+        }
+      },
+      "AquaTogether.Shared/0.2.0": {
+        "runtime": {
+          "AquaTogether.Shared.dll": {
+            "assemblyVersion": "0.2.0",
+            "fileVersion": "0.2.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "AquaTogether.Tests/0.2.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "AquaTogether.Client/0.2.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "AquaTogether.GameIntegration/0.2.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "AquaTogether.Network/0.2.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "AquaTogether.Server/0.2.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "AquaTogether.Shared/0.2.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}
