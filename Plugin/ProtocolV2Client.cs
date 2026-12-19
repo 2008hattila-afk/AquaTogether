@@ -22,6 +22,16 @@ namespace AquaTogether.Plugin
         UsingTool = 16,
     }
 
+    [Flags]
+    public enum ProtocolCapabilities : uint
+    {
+        None = 0,
+        Velocity = 1 << 0,
+        GamePlugin = 1 << 1,
+        SavedStateOnResume = 1 << 2,
+        PlayerListSync = 1 << 3,
+    }
+
     public struct NetPlayerState
     {
         public Vector3 Position;
@@ -63,8 +73,9 @@ namespace AquaTogether.Plugin
         private const int NonceSize = 16;
         private const int TokenSize = 16;
         private const int ProofSize = 32;
-        private const uint DefaultCapabilities = 1u | 2u | 4u | 8u; // Velocity | GamePlugin | SavedStateOnResume | PlayerListSync
+        private const int MaxVersionLength = 32;
         private static readonly byte[] AuthSalt = Encoding.UTF8.GetBytes("AquaTogether.Auth.v1");
+        private static readonly ProtocolCapabilities DefaultCapabilities = ProtocolCapabilities.Velocity | ProtocolCapabilities.GamePlugin | ProtocolCapabilities.SavedStateOnResume | ProtocolCapabilities.PlayerListSync;
 
         private enum PacketType : byte
         {
@@ -106,6 +117,8 @@ namespace AquaTogether.Plugin
         public bool IsRunning => _running;
         public ushort LocalId { get; private set; }
         public string ServerName { get; private set; } = "";
+        public string ServerVersion { get; private set; } = "";
+        public ProtocolCapabilities ServerCapabilities { get; private set; }
         public float WorldTime { get; private set; }
         public int RoundTripMs { get; private set; }
         public string StatusText { get; private set; } = "Disconnected";
@@ -114,6 +127,7 @@ namespace AquaTogether.Plugin
         public event Action<RemotePlayerSnapshot> PlayerJoined;
         public event Action<ushort> PlayerLeft;
         public event Action<RemotePlayerSnapshot> PlayerUpdated;
+        public event Action<RemotePlayerSnapshot[]> PlayerListReceived;
         public event Action<string, string> ChatReceived;
         public event Action<string> StatusChanged;
         public event Action<string> ErrorOccurred;
@@ -194,6 +208,20 @@ namespace AquaTogether.Plugin
             SendPacket(BuildChat(trimmed));
         }
 
+        public void RequestPlayerList()
+        {
+            if (!_connected) return;
+            SendPacket(BuildPlayerListRequest());
+        }
+
+        private static byte[] BuildPlayerListRequest()
+        {
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms, Encoding.UTF8);
+            w.Write((byte)PacketType.PlayerListRequest);
+            return ms.ToArray();
+        }
+
         private void NetworkLoop()
         {
             try
@@ -261,6 +289,8 @@ namespace AquaTogether.Plugin
                             bool pwReq = r.ReadByte() == 1;
                             string srvName = ReadStr(r, 128);
                             ServerName = srvName;
+                            ServerCapabilities = (ProtocolCapabilities)r.ReadUInt32();
+                            ServerVersion = ReadStr(r, MaxVersionLength * 2);
                             if (proto != ProtocolVersion)
                             {
                                 RaiseError($"Protocol mismatch: server v{proto}, plugin v{ProtocolVersion}");
@@ -367,6 +397,22 @@ namespace AquaTogether.Plugin
                             long stamp = r.ReadInt64();
                             long ms = Math.Max(0, (Stopwatch.GetTimestamp() - stamp) * 1000 / Stopwatch.Frequency);
                             RoundTripMs = (int)ms;
+                            break;
+                        }
+                    case PacketType.PlayerListResponse:
+                        {
+                            int count = r.ReadByte();
+                            long nowTicks = DateTime.UtcNow.Ticks;
+                            var list = new List<RemotePlayerSnapshot>(count);
+                            for (int i = 0; i < count; i++)
+                            {
+                                ushort id = r.ReadUInt16();
+                                string pname = ReadStr(r, 96);
+                                var st = ReadState(r);
+                                list.Add(new RemotePlayerSnapshot { Id = id, Name = pname, State = st, ReceivedTicksUtc = nowTicks });
+                            }
+                            foreach (var snap in list) _players[snap.Id] = snap;
+                            _mainQueue.Enqueue(() => PlayerListReceived?.Invoke(list.ToArray()));
                             break;
                         }
                     case PacketType.Disconnect:

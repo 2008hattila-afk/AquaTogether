@@ -1,12 +1,9 @@
 @echo off
-REM Starts the dedicated server without the launcher. Data/logs are created in .\ServerData
+REM AquaTogether 1.0.0 - Szerver indítása
+REM Használat: run-server.bat [--jelszo TITOK] [--max 4] [--port 11000] [--nev "Szerver neve"] [--vilag world1]
 setlocal
 cd /d "%~dp0"
-if not exist ServerData mkdir ServerData
-pushd ServerData
-if exist "%~dp0Build\Server\AquaTogether.Server.dll" (
-  dotnet "%~dp0Build\Server\AquaTogether.Server.dll" %*
-) else (
-  dotnet "%~dp0Server\bin\Release\net8.0\AquaTogether.Server.dll" %*
-)
+if not exist Release\ServerData mkdir Release\ServerData
+pushd Release\ServerData
+dotnet "..\Server\AquaTogether.Server.dll" %*
 popd

@@ -217,4 +217,350 @@ public static class Messages
         for (int i = 0; i < n; i++) list.Add(new PlayerInfo(r.ReadUInt16(), r.ReadString(ProtocolInfo.MaxNameLength * 4), PlayerState.Read(r)));
         return list;
     }
+
+    // ========================================================================
+    // Gameplay extensions (PacketType 128-255)
+    // ========================================================================
+
+    public enum VehicleType : byte { None = 0, Seamoth = 1, Cyclops = 2, PrawnSuit = 3 }
+
+    public struct VehicleState
+    {
+        public ushort VehicleId;
+        public VehicleType Type;
+        public Vector3 Position;
+        public Vector3 Velocity;
+        public Quaternion Rotation;
+        public ushort OccupantId; // 0 = unoccupied
+        public float Health;
+        public float MaxHealth;
+
+        public static VehicleState Default => new() { Rotation = Quaternion.Identity, Health = 100, MaxHealth = 1000 };
+
+        public void Write(PacketWriter w)
+        {
+            w.WriteUInt16(VehicleId); w.WriteByte((byte)Type);
+            w.WriteVector3(Position); w.WriteVector3(Velocity); w.WriteQuaternion(Rotation);
+            w.WriteUInt16(OccupantId); w.WriteSingle(Health); w.WriteSingle(MaxHealth);
+        }
+
+        public static VehicleState Read(PacketReader r)
+        {
+            return new VehicleState
+            {
+                VehicleId = r.ReadUInt16(),
+                Type = (VehicleType)r.ReadByte(),
+                Position = r.ReadVector3(),
+                Velocity = r.ReadVector3(),
+                Rotation = r.ReadQuaternion(),
+                OccupantId = r.ReadUInt16(),
+                Health = r.ReadSingle(),
+                MaxHealth = r.ReadSingle(),
+            };
+        }
+    }
+
+    public static byte[] VehicleStateUpdatePacked(VehicleState s)
+    {
+        var w = new PacketWriter(PacketType.VehicleState, 64);
+        s.Write(w);
+        return w.ToArray();
+    }
+    public static VehicleState ReadVehicleState(PacketReader r) => VehicleState.Read(r);
+
+    public static byte[] VehicleEnter(ushort playerId, ushort vehicleId)
+    {
+        var w = new PacketWriter(PacketType.VehicleEnter, 8);
+        w.WriteUInt16(playerId); w.WriteUInt16(vehicleId);
+        return w.ToArray();
+    }
+    public static (ushort PlayerId, ushort VehicleId) ReadVehicleEnter(PacketReader r) => (r.ReadUInt16(), r.ReadUInt16());
+
+    public static byte[] VehicleLeave(ushort playerId, ushort vehicleId)
+    {
+        var w = new PacketWriter(PacketType.VehicleLeave, 8);
+        w.WriteUInt16(playerId); w.WriteUInt16(vehicleId);
+        return w.ToArray();
+    }
+    public static (ushort PlayerId, ushort VehicleId) ReadVehicleLeave(PacketReader r) => (r.ReadUInt16(), r.ReadUInt16());
+
+    public enum BaseObjectType : byte { None = 0, Foundation = 1, Wall = 2, Window = 3, Door = 4, Hatch = 5, MultipurposeRoom = 6, Growbed = 7, SolarPanel = 8, Bioreactor = 9, Fabricator = 10, Storage = 11 }
+
+    public struct BaseObjectState
+    {
+        public ushort ObjectId;
+        public BaseObjectType Type;
+        public Vector3 Position;
+        public Quaternion Rotation;
+        public float Health;
+        public float MaxHealth;
+        public bool Powered;
+        public ushort ConnectedTo; // 0 = none
+
+        public static BaseObjectState Default => new() { Rotation = Quaternion.Identity, Health = 100, MaxHealth = 1000 };
+
+        public void Write(PacketWriter w)
+        {
+            w.WriteUInt16(ObjectId); w.WriteByte((byte)Type);
+            w.WriteVector3(Position); w.WriteQuaternion(Rotation);
+            w.WriteSingle(Health); w.WriteSingle(MaxHealth); w.WriteBool(Powered);
+            w.WriteUInt16(ConnectedTo);
+        }
+
+        public static BaseObjectState Read(PacketReader r)
+        {
+            return new BaseObjectState
+            {
+                ObjectId = r.ReadUInt16(),
+                Type = (BaseObjectType)r.ReadByte(),
+                Position = r.ReadVector3(),
+                Rotation = r.ReadQuaternion(),
+                Health = r.ReadSingle(),
+                MaxHealth = r.ReadSingle(),
+                Powered = r.ReadBool(),
+                ConnectedTo = r.ReadUInt16(),
+            };
+        }
+    }
+
+    public static byte[] BaseObjectPlace(BaseObjectState s)
+    {
+        var w = new PacketWriter(PacketType.BaseObjectPlace, 64);
+        s.Write(w);
+        return w.ToArray();
+    }
+    public static BaseObjectState ReadBaseObjectPlace(PacketReader r) => BaseObjectState.Read(r);
+
+    public static byte[] BaseObjectRemove(ushort objectId)
+    {
+        var w = new PacketWriter(PacketType.BaseObjectRemove, 4);
+        w.WriteUInt16(objectId);
+        return w.ToArray();
+    }
+    public static ushort ReadBaseObjectRemove(PacketReader r) => r.ReadUInt16();
+
+    public static byte[] BaseObjectStateSync(IReadOnlyList<BaseObjectState> objects)
+    {
+        var w = new PacketWriter(PacketType.BaseObjectState, 16 + objects.Count * 60);
+        w.WriteByte((byte)objects.Count);
+        foreach (var o in objects) o.Write(w);
+        return w.ToArray();
+    }
+    public static List<BaseObjectState> ReadBaseObjectState(PacketReader r)
+    {
+        int n = r.ReadByte();
+        var list = new List<BaseObjectState>(n);
+        for (int i = 0; i < n; i++) list.Add(BaseObjectState.Read(r));
+        return list;
+    }
+
+    public struct InventoryItem
+    {
+        public ushort ItemId;
+        public byte Slot;
+        public ushort Count;
+        public byte StackSize;
+
+        public void Write(PacketWriter w)
+        {
+            w.WriteUInt16(ItemId); w.WriteByte(Slot); w.WriteUInt16(Count); w.WriteByte(StackSize);
+        }
+
+        public static InventoryItem Read(PacketReader r)
+        {
+            return new InventoryItem { ItemId = r.ReadUInt16(), Slot = r.ReadByte(), Count = r.ReadUInt16(), StackSize = r.ReadByte() };
+        }
+    }
+
+    public static byte[] InventoryItemUpdate(IReadOnlyList<InventoryItem> items)
+    {
+        var w = new PacketWriter(PacketType.InventoryItem, 16 + items.Count * 10);
+        w.WriteByte((byte)items.Count);
+        foreach (var it in items) it.Write(w);
+        return w.ToArray();
+    }
+    public static List<InventoryItem> ReadInventoryItemUpdate(PacketReader r)
+    {
+        int n = r.ReadByte();
+        var list = new List<InventoryItem>(n);
+        for (int i = 0; i < n; i++) list.Add(InventoryItem.Read(r));
+        return list;
+    }
+
+    public static byte[] StorageContainerState(ushort containerId, IReadOnlyList<InventoryItem> items)
+    {
+        var w = new PacketWriter(PacketType.StorageContainerState, 16 + items.Count * 10);
+        w.WriteUInt16(containerId); w.WriteByte((byte)items.Count);
+        foreach (var it in items) it.Write(w);
+        return w.ToArray();
+    }
+    public static (ushort ContainerId, List<InventoryItem> Items) ReadStorageContainerState(PacketReader r)
+    {
+        var cid = r.ReadUInt16();
+        int n = r.ReadByte();
+        var list = new List<InventoryItem>(n);
+        for (int i = 0; i < n; i++) list.Add(InventoryItem.Read(r));
+        return (cid, list);
+    }
+
+    public enum CreatureType : byte { None = 0, Fish = 1, Predator = 2, Leviathan = 3, Other = 4 }
+
+    public struct CreatureState
+    {
+        public ushort CreatureId;
+        public CreatureType Type;
+        public Vector3 Position;
+        public Vector3 Velocity;
+        public Quaternion Rotation;
+        public float Health;
+        public float MaxHealth;
+        public byte State; // 0=idle, 1=aggressive, 2=fleeing, 3=dead
+
+        public static CreatureState Default => new() { Rotation = Quaternion.Identity, Health = 100, MaxHealth = 1000 };
+
+        public void Write(PacketWriter w)
+        {
+            w.WriteUInt16(CreatureId); w.WriteByte((byte)Type);
+            w.WriteVector3(Position); w.WriteVector3(Velocity); w.WriteQuaternion(Rotation);
+            w.WriteSingle(Health); w.WriteSingle(MaxHealth); w.WriteByte(State);
+        }
+
+        public static CreatureState Read(PacketReader r)
+        {
+            return new CreatureState
+            {
+                CreatureId = r.ReadUInt16(),
+                Type = (CreatureType)r.ReadByte(),
+                Position = r.ReadVector3(),
+                Velocity = r.ReadVector3(),
+                Rotation = r.ReadQuaternion(),
+                Health = r.ReadSingle(),
+                MaxHealth = r.ReadSingle(),
+                State = r.ReadByte(),
+            };
+        }
+    }
+
+    public static byte[] CreatureStateSync(IReadOnlyList<CreatureState> creatures)
+    {
+        var w = new PacketWriter(PacketType.CreatureState, 16 + creatures.Count * 64);
+        w.WriteByte((byte)creatures.Count);
+        foreach (var c in creatures) c.Write(w);
+        return w.ToArray();
+    }
+    public static List<CreatureState> ReadCreatureStateSync(PacketReader r)
+    {
+        int n = r.ReadByte();
+        var list = new List<CreatureState>(n);
+        for (int i = 0; i < n; i++) list.Add(CreatureState.Read(r));
+        return list;
+    }
+
+    public struct WorldObjectState
+    {
+        public ushort ObjectId;
+        public ushort TypeId; // resource node type, etc.
+        public Vector3 Position;
+        public byte State; // 0=intact, 1=harvested, 2=destroyed
+
+        public void Write(PacketWriter w)
+        {
+            w.WriteUInt16(ObjectId); w.WriteUInt16(TypeId);
+            w.WriteVector3(Position); w.WriteByte(State);
+        }
+
+        public static WorldObjectState Read(PacketReader r)
+        {
+            return new WorldObjectState
+            {
+                ObjectId = r.ReadUInt16(),
+                TypeId = r.ReadUInt16(),
+                Position = r.ReadVector3(),
+                State = r.ReadByte(),
+            };
+        }
+    }
+
+    public static byte[] WorldObjectStateSync(IReadOnlyList<WorldObjectState> objects)
+    {
+        var w = new PacketWriter(PacketType.WorldObjectState, 16 + objects.Count * 24);
+        w.WriteByte((byte)objects.Count);
+        foreach (var o in objects) o.Write(w);
+        return w.ToArray();
+    }
+    public static List<WorldObjectState> ReadWorldObjectStateSync(PacketReader r)
+    {
+        int n = r.ReadByte();
+        var list = new List<WorldObjectState>(n);
+        for (int i = 0; i < n; i++) list.Add(WorldObjectState.Read(r));
+        return list;
+    }
+
+    public struct PlayerVitals
+    {
+        public float Health;
+        public float Oxygen;
+        public float Food;
+        public float Water;
+        public byte StatusFlags; // bit 0=poisoned, bit 1=burning, bit 2=frozen, bit 3=drowning
+
+        public static PlayerVitals Default => new() { Health = 100, Oxygen = 45, Food = 100, Water = 100 };
+
+        public void Write(PacketWriter w)
+        {
+            w.WriteSingle(Health); w.WriteSingle(Oxygen); w.WriteSingle(Food); w.WriteSingle(Water);
+            w.WriteByte(StatusFlags);
+        }
+
+        public static PlayerVitals Read(PacketReader r)
+        {
+            return new PlayerVitals
+            {
+                Health = r.ReadSingle(), Oxygen = r.ReadSingle(), Food = r.ReadSingle(), Water = r.ReadSingle(),
+                StatusFlags = r.ReadByte(),
+            };
+        }
+    }
+
+    public static byte[] PlayerVitalsUpdate(ushort playerId, PlayerVitals v)
+    {
+        var w = new PacketWriter(PacketType.PlayerVitals, 16);
+        w.WriteUInt16(playerId); v.Write(w);
+        return w.ToArray();
+    }
+    public static (ushort PlayerId, PlayerVitals Vitals) ReadPlayerVitals(PacketReader r) => (r.ReadUInt16(), PlayerVitals.Read(r));
+
+    public struct PlayerRespawn
+    {
+        public ushort PlayerId;
+        public Vector3 Position;
+        public Quaternion Rotation;
+        public byte Reason; // 0=manual, 1=death, 2=server reset
+
+        public void Write(PacketWriter w)
+        {
+            w.WriteUInt16(PlayerId);
+            w.WriteVector3(Position); w.WriteQuaternion(Rotation);
+            w.WriteByte(Reason);
+        }
+
+        public static PlayerRespawn Read(PacketReader r)
+        {
+            return new PlayerRespawn
+            {
+                PlayerId = r.ReadUInt16(),
+                Position = r.ReadVector3(),
+                Rotation = r.ReadQuaternion(),
+                Reason = r.ReadByte(),
+            };
+        }
+    }
+
+    public static byte[] PlayerRespawnSync(PlayerRespawn r)
+    {
+        var w = new PacketWriter(PacketType.PlayerRespawn, 32);
+        r.Write(w);
+        return w.ToArray();
+    }
+    public static PlayerRespawn ReadPlayerRespawn(PacketReader r) => PlayerRespawn.Read(r);
 }

@@ -6,6 +6,8 @@ public static class ProtocolInfo
     public const string AppVersion = "0.2.0";
     public const int DefaultPort = 11000;
     public const int MaxPacketSize = 16 * 1024;
+    /// <summary>Max wire-frame size when encryption adds 28 bytes (12 nonce + 16 tag) per packet.</summary>
+    public const int MaxEncryptedPacketSize = MaxPacketSize + 28;
     public const int MinNameLength = 2;
     public const int MaxNameLength = 24;
     public const int MaxVersionLength = 32;
@@ -50,6 +52,20 @@ public enum PacketType : byte
     StateCorrection = 13,
     PlayerListRequest = 14,
     PlayerListResponse = 15,
+
+    // ---- Gameplay extensions (IDs 128-255) ----
+    VehicleState = 128,           // C→S / S→C: vehicle position, rotation, velocity, occupancy
+    VehicleEnter = 129,           // C→S: player enters a vehicle
+    VehicleLeave = 130,           // C→S: player leaves a vehicle
+    BaseObjectPlace = 131,        // C→S: place a base building piece
+    BaseObjectRemove = 132,       // C→S: remove a base building piece
+    BaseObjectState = 133,        // S→C: base object state sync
+    InventoryItem = 134,          // C→S / S→C: item pickup, drop, move, stack
+    StorageContainerState = 135,  // S→C: storage container contents
+    CreatureState = 136,          // S→C: creature position, state, health
+    WorldObjectState = 137,       // S→C: world object (resource node, etc.) state
+    PlayerVitals = 138,           // C→S / S→C: health, oxygen, food, water, status effects
+    PlayerRespawn = 139,          // C→S / S→C: player death and respawn
 }
 
 public enum RejectReason : byte

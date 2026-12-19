@@ -61,6 +61,19 @@ public sealed class AquaClient : IDisposable
     public event Action<PlayerState>? StateCorrected;            // server rejected our position
     public event Action<string>? Disconnected;
 
+    // Extended protocol events (IDs 128+)
+    public event Action<Messages.VehicleState>? VehicleStateReceived;
+    public event Action<ushort, ushort>? VehicleEnterReceived;   // (playerId, vehicleId)
+    public event Action<ushort, ushort>? VehicleLeaveReceived;   // (playerId, vehicleId)
+    public event Action<List<Messages.BaseObjectState>>? BaseObjectStateReceived;
+    public event Action<ushort>? BaseObjectRemoveReceived;       // objectId
+    public event Action<List<Messages.InventoryItem>>? InventoryItemReceived;
+    public event Action<ushort, List<Messages.InventoryItem>>? StorageContainerReceived; // (containerId, items)
+    public event Action<List<Messages.CreatureState>>? CreatureStateReceived;
+    public event Action<List<Messages.WorldObjectState>>? WorldObjectStateReceived;
+    public event Action<ushort, Messages.PlayerVitals>? PlayerVitalsReceived; // (playerId, vitals)
+    public event Action<Messages.PlayerRespawn>? PlayerRespawnReceived;
+
     public AquaClient(ITokenStore? tokens = null) { _tokens = tokens ?? new MemoryTokenStore(); }
 
     public IReadOnlyList<PlayerInfo> GetPlayersSnapshot()
@@ -101,7 +114,7 @@ public sealed class AquaClient : IDisposable
         _lastServerDisconnectReason = null;
         Interlocked.Exchange(ref _handshakeDone, 0);
         Interlocked.Exchange(ref _disconnectRaised, 0);
-        var conn = new Connection(tcp);
+        var conn = new Connection(tcp, _password);
         _conn = conn;
         conn.PacketReceived += OnPacket;
         conn.Closed += OnClosed;
@@ -167,6 +180,74 @@ public sealed class AquaClient : IDisposable
         _conn?.Send(Messages.ChatToServer(text.Length > ProtocolInfo.MaxChatLength ? text[..ProtocolInfo.MaxChatLength] : text));
     }
 
+    // ---- Extended protocol senders (IDs 128+) ----
+
+    public void SendVehicleState(Messages.VehicleState s)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.VehicleStateUpdatePacked(s));
+    }
+
+    public void SendVehicleEnter(ushort playerId, ushort vehicleId)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.VehicleEnter(playerId, vehicleId));
+    }
+
+    public void SendVehicleLeave(ushort playerId, ushort vehicleId)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.VehicleLeave(playerId, vehicleId));
+    }
+
+    public void SendBaseObjectPlace(Messages.BaseObjectState s)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.BaseObjectPlace(s));
+    }
+
+    public void SendBaseObjectRemove(ushort objectId)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.BaseObjectRemove(objectId));
+    }
+
+    public void SendInventoryItemUpdate(IReadOnlyList<Messages.InventoryItem> items)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.InventoryItemUpdate(items));
+    }
+
+    public void SendStorageContainerState(ushort containerId, IReadOnlyList<Messages.InventoryItem> items)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.StorageContainerState(containerId, items));
+    }
+
+    public void SendCreatureStateSync(IReadOnlyList<Messages.CreatureState> creatures)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.CreatureStateSync(creatures));
+    }
+
+    public void SendWorldObjectStateSync(IReadOnlyList<Messages.WorldObjectState> objects)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.WorldObjectStateSync(objects));
+    }
+
+    public void SendPlayerVitalsUpdate(ushort playerId, Messages.PlayerVitals v)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.PlayerVitalsUpdate(playerId, v));
+    }
+
+    public void SendPlayerRespawnSync(Messages.PlayerRespawn r)
+    {
+        if (Status != ClientStatus.Connected) return;
+        _conn?.Send(Messages.PlayerRespawnSync(r));
+    }
+
     private void OnPacket(Connection c, PacketReader r)
     {
         switch (r.Type)
@@ -191,6 +272,8 @@ public sealed class AquaClient : IDisposable
                 foreach (var o in w.Others) Players[o.Id] = new RemotePlayer { Id = o.Id, Name = o.Name, State = o.State, LastUpdateTickCount = Environment.TickCount64 };
                 Interlocked.Exchange(ref _handshakeDone, 1);
                 SetStatus(ClientStatus.Connected);
+                // Enable encryption after successful authentication (handshake packets were unencrypted)
+                _conn?.EnableEncryption();
                 _welcome?.TrySetResult(new(true, null, w.Resumed ? "Reconnected to existing player slot" : "Joined"));
                 foreach (var o in Players.Values) Raise(() => PlayerJoined?.Invoke(o));
                 break;
@@ -255,6 +338,58 @@ public sealed class AquaClient : IDisposable
                 _lastServerDisconnectReason = Messages.ReadDisconnect(r);
                 RaiseDisconnectedOnce(_lastServerDisconnectReason);
                 break;
+
+            // ---- Extended protocol types (IDs 128+) ----
+            case PacketType.VehicleState:
+                Raise(() => VehicleStateReceived?.Invoke(Messages.ReadVehicleState(r)));
+                break;
+            case PacketType.VehicleEnter:
+            {
+                var (pid, vid) = Messages.ReadVehicleEnter(r);
+                Raise(() => VehicleEnterReceived?.Invoke(pid, vid));
+                break;
+            }
+            case PacketType.VehicleLeave:
+            {
+                var (pid, vid) = Messages.ReadVehicleLeave(r);
+                Raise(() => VehicleLeaveReceived?.Invoke(pid, vid));
+                break;
+            }
+            case PacketType.BaseObjectState:
+                Raise(() => BaseObjectStateReceived?.Invoke(Messages.ReadBaseObjectState(r)));
+                break;
+            case PacketType.BaseObjectPlace:
+                // BaseObjectPlace carries the same BaseObjectState payload; treat as a state sync
+                Raise(() => BaseObjectStateReceived?.Invoke(new List<Messages.BaseObjectState> { Messages.ReadBaseObjectPlace(r) }));
+                break;
+            case PacketType.BaseObjectRemove:
+                Raise(() => BaseObjectRemoveReceived?.Invoke(Messages.ReadBaseObjectRemove(r)));
+                break;
+            case PacketType.InventoryItem:
+                Raise(() => InventoryItemReceived?.Invoke(Messages.ReadInventoryItemUpdate(r)));
+                break;
+            case PacketType.StorageContainerState:
+            {
+                var (cid, items) = Messages.ReadStorageContainerState(r);
+                Raise(() => StorageContainerReceived?.Invoke(cid, items));
+                break;
+            }
+            case PacketType.CreatureState:
+                Raise(() => CreatureStateReceived?.Invoke(Messages.ReadCreatureStateSync(r)));
+                break;
+            case PacketType.WorldObjectState:
+                Raise(() => WorldObjectStateReceived?.Invoke(Messages.ReadWorldObjectStateSync(r)));
+                break;
+            case PacketType.PlayerVitals:
+            {
+                var (pid, v) = Messages.ReadPlayerVitals(r);
+                Raise(() => PlayerVitalsReceived?.Invoke(pid, v));
+                break;
+            }
+            case PacketType.PlayerRespawn:
+                Raise(() => PlayerRespawnReceived?.Invoke(Messages.ReadPlayerRespawn(r)));
+                break;
+
             default: throw new ProtocolException("Unexpected packet " + r.Type);
         }
     }

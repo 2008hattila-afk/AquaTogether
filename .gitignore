@@ -2,3 +2,6 @@ bin/
 obj/
 ServerData/
 *.user
+Release/
+logs/
+data/

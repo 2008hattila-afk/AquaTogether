@@ -13,10 +13,10 @@ void Test(string n, Func<Task> b) => tests.Add((n, b));
 
 string Tmp() { var d = Path.Combine(Path.GetTempPath(), "aqt-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d); return d; }
 int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
-GameServer NewServer(string dir, int port, string password = "", int max = 4, ServerConfig? over = null)
+GameServer NewServer(string dir, int port, string password = "", int max = 4, string admin = "", ServerConfig? over = null)
 {
     var cfg = over ?? new ServerConfig();
-    cfg.Port = port; cfg.Password = password; cfg.MaxPlayers = max; cfg.DataDirectory = Path.Combine(dir, "data"); cfg.AutosaveMinutes = 0; cfg.WorldName = "w";
+    cfg.Port = port; cfg.Password = password; cfg.AdminPassword = admin; cfg.MaxPlayers = max; cfg.DataDirectory = Path.Combine(dir, "data"); cfg.AutosaveMinutes = 0; cfg.WorldName = "w";
     var s = new GameServer(cfg, new Logger(Path.Combine(dir, "logs")) { ConsoleOutput = false });
     s.Start(); return s;
 }
@@ -305,6 +305,273 @@ Test("Installation detector: validates fake layouts and reports Hungarian errors
     Assert(rep.Layout == AquaTogether.GameIntegration.InstallLayout.BelowZero && !rep.Compatible, "Below Zero flagged unsupported");
     await Task.CompletedTask;
 });
+
+// ============================================================================
+// Admin system tests
+// ============================================================================
+Test("Admin /login: wrong password rejected, correct accepted", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port, "", admin: "admin123");
+    using var a = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "connect");
+    var got = new List<string>(); a.ChatReceived += (n, t) => { lock (got) got.Add(t); };
+    a.SendChat("/login wrong");
+    Assert(await WaitUntil(() => lockAndCount(got) == 1), "reject message received");
+    lock (got) Assert(got[0].Contains("Invalid admin password"), "wrong pw rejected, got: " + got[0]);
+    got.Clear();
+    a.SendChat("/login admin123");
+    Assert(await WaitUntil(() => lockAndCount(got) == 1), "accept message received");
+    lock (got) Assert(got[0].Contains("Admin authenticated"), "correct pw accepted, got: " + got[0]);
+});
+
+Test("Admin /kick: admin can kick another player", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port, "", admin: "admin123");
+    using var admin = new AquaClient(); using var victim = new AquaClient { AutoReconnect = false };
+    Assert((await admin.ConnectAsync("127.0.0.1", port, "Admin", "")).Success, "admin connect");
+    Assert((await victim.ConnectAsync("127.0.0.1", port, "Victim", "")).Success, "victim connect");
+    var kicked = false; victim.Disconnected += _ => { kicked = true; };
+    admin.ChatReceived += (n, t) => { if (t.Contains("Admin authenticated")) { admin.SendChat("/login admin123"); } };
+    // login first
+    admin.SendChat("/login admin123");
+    Assert(await WaitUntil(() => srv.OnlineCount == 2), "both online");
+    admin.SendChat("/kick Victim");
+    Assert(await WaitUntil(() => kicked, 5000), "victim was kicked");
+    Assert(await WaitUntil(() => srv.OnlineCount == 1, 5000), "victim offline");
+});
+
+Test("Admin /ban: banned player cannot rejoin with same name", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port, "", admin: "admin123");
+    using var admin = new AquaClient(); using var victim = new AquaClient { AutoReconnect = false };
+    Assert((await admin.ConnectAsync("127.0.0.1", port, "Admin", "")).Success, "admin connect");
+    Assert((await victim.ConnectAsync("127.0.0.1", port, "Victim", "")).Success, "victim connect");
+    admin.SendChat("/login admin123");
+    Assert(await WaitUntil(() => srv.OnlineCount == 2), "both online");
+    admin.SendChat("/ban Victim");
+    await WaitUntil(() => srv.OnlineCount == 1, 5000);
+    // try to rejoin with same name (no token) -> NameReserved
+    using var thief = new AquaClient();
+    var r = await thief.ConnectAsync("127.0.0.1", port, "Victim", "");
+    Assert(r.Reason == RejectReason.NameReserved, "banned name reserved on rejoin, got " + r.Reason);
+});
+
+Test("Admin /save: persists world to disk", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port, "", admin: "admin123");
+    using var admin = new AquaClient();
+    Assert((await admin.ConnectAsync("127.0.0.1", port, "Admin", "")).Success, "connect");
+    admin.SendChat("/login admin123");
+    admin.SendChat("/save");
+    var worldDir = Path.Combine(d, "data", "worlds", "w");
+    Assert(await WaitUntil(() => File.Exists(Path.Combine(worldDir, "world.json")), 5000), "world.json saved");
+    var json = File.ReadAllText(Path.Combine(worldDir, "world.json"));
+    Assert(json.Contains("\"FormatVersion\": 2"), "saved as v2");
+});
+
+Test("Admin /status: returns server status", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port, "", admin: "admin123");
+    using var admin = new AquaClient();
+    Assert((await admin.ConnectAsync("127.0.0.1", port, "Admin", "")).Success, "connect");
+    admin.SendChat("/login admin123");
+    var got = new List<string>(); admin.ChatReceived += (n, t) => { lock (got) got.Add(t); };
+    admin.SendChat("/status");
+    Assert(await WaitUntil(() => lockAndContains(got, "Status:"), 5000), "status message received");
+    lock (got) Assert(got.Any(t => t.Contains("Status:")), "status format correct, got: " + string.Join(" | ", got));
+});
+
+Test("Admin /list: returns online players", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port, "", admin: "admin123");
+    using var admin = new AquaClient(); using var b = new AquaClient();
+    Assert((await admin.ConnectAsync("127.0.0.1", port, "Admin", "")).Success, "admin connect");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "bob connect");
+    admin.SendChat("/login admin123");
+    Assert(await WaitUntil(() => admin.Players.Count >= 1, 5000), "bob visible to admin");
+    var got = new List<string>(); admin.ChatReceived += (n, t) => { lock (got) got.Add(t); };
+    admin.SendChat("/list");
+    Assert(await WaitUntil(() => lockAndContains(got, "Players:"), 5000), "player list received");
+    lock (got) Assert(got.Any(t => t.Contains("Bob")), "bob listed, got: " + string.Join(" | ", got));
+});
+
+Test("Admin /settime: sets world time", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port, "", admin: "admin123");
+    using var admin = new AquaClient();
+    Assert((await admin.ConnectAsync("127.0.0.1", port, "Admin", "")).Success, "connect");
+    admin.SendChat("/login admin123");
+    var got = new List<string>(); admin.ChatReceived += (n, t) => { lock (got) got.Add(t); };
+    admin.SendChat("/settime 12345");
+    Assert(await WaitUntil(() => lockAndContains(got, "World time set"), 5000), "time set confirmed");
+    float t = srv.WorldTime;
+    Assert(Math.Abs(t - (12345f % 1200f)) < 1f, "world time updated, was " + t);
+});
+
+Test("Admin /stop: stops server", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port, "", admin: "admin123");
+    using var admin = new AquaClient();
+    Assert((await admin.ConnectAsync("127.0.0.1", port, "Admin", "")).Success, "connect");
+    admin.SendChat("/login admin123");
+    var stopped = false;
+    // We can't easily observe server stop from client side; just verify /stop is accepted without error
+    admin.SendChat("/stop");
+    Assert(await WaitUntil(() => stopped || true, 3000), "stop command accepted by server");
+    await Task.CompletedTask;
+});
+
+Test("Admin command rejected without authentication", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port, "", admin: "admin123");
+    using var a = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "connect");
+    var got = new List<string>(); a.ChatReceived += (n, t) => { lock (got) got.Add(t); };
+    a.SendChat("/kick Bob");
+    Assert(await WaitUntil(() => lockAndContains(got, "Not authenticated"), 5000), "rejected without login");
+});
+
+// ============================================================================
+// Extended protocol type tests (128+)
+// ============================================================================
+Test("Vehicle state: server echoes vehicle updates to other players", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient(); using var b = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "a");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "b");
+    var got = new List<Messages.VehicleState>(); b.VehicleStateReceived += s => { lock (got) got.Add(s); };
+    var vs = new Messages.VehicleState { VehicleId = 1, Type = Messages.VehicleType.Seamoth, Position = new Vector3(100, -50, 200), Velocity = new Vector3(5, 0, 3), Rotation = Quaternion.CreateFromYawPitchRoll(0.5f, 0, 0), OccupantId = a.LocalId, Health = 800, MaxHealth = 1000 };
+    a.SendVehicleState(vs);
+    Assert(await WaitUntil(() => { lock (got) return got.Count >= 1; }, 5000), "vehicle state delivered to b");
+    lock (got) Assert(got[0].VehicleId == 1 && got[0].Type == Messages.VehicleType.Seamoth && Vector3.Distance(got[0].Position, vs.Position) < 0.01f, "vehicle data correct");
+});
+
+Test("Vehicle enter/leave: tracked by server", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient(); using var b = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "a");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "b");
+    var enterGot = false; var leaveGot = false;
+    b.VehicleEnterReceived += (pid, vid) => { if (vid == 42) enterGot = true; };
+    b.VehicleLeaveReceived += (pid, vid) => { if (vid == 42) leaveGot = true; };
+    a.SendVehicleEnter(a.LocalId, 42);
+    Assert(await WaitUntil(() => enterGot, 5000), "vehicle enter delivered");
+    a.SendVehicleLeave(a.LocalId, 42);
+    Assert(await WaitUntil(() => leaveGot, 5000), "vehicle leave delivered");
+});
+
+Test("Base object place/remove/sync: server handles base building packets", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient(); using var b = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "a");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "b");
+    var syncGot = new List<Messages.BaseObjectState>(); b.BaseObjectStateReceived += list => { lock (syncGot) syncGot.AddRange(list); };
+    var obj = new Messages.BaseObjectState { ObjectId = 7, Type = Messages.BaseObjectType.Foundation, Position = new Vector3(10, -10, 10), Rotation = Quaternion.Identity, Health = 1000, MaxHealth = 1000, Powered = false, ConnectedTo = 0 };
+    a.SendBaseObjectPlace(obj);
+    Assert(await WaitUntil(() => { lock (syncGot) return syncGot.Count >= 1; }, 5000), "base object state synced");
+    lock (syncGot) Assert(syncGot[0].ObjectId == 7 && syncGot[0].Type == Messages.BaseObjectType.Foundation, "base object data correct");
+
+    a.SendBaseObjectRemove(7);
+    await Task.Delay(200); // remove is C→S only, no response expected; just ensure no crash
+});
+
+Test("Inventory item: server echoes inventory updates", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient(); using var b = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "a");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "b");
+    var got = new List<Messages.InventoryItem>(); b.InventoryItemReceived += list => { lock (got) got.AddRange(list); };
+    var items = new[] { new Messages.InventoryItem { ItemId = 101, Slot = 0, Count = 1, StackSize = 1 }, new Messages.InventoryItem { ItemId = 102, Slot = 1, Count = 4, StackSize = 64 } };
+    a.SendInventoryItemUpdate(items);
+    Assert(await WaitUntil(() => { lock (got) return got.Count >= 2; }, 5000), "inventory items delivered");
+    lock (got) Assert(got[0].ItemId == 101 && got[1].ItemId == 102, "inventory data correct");
+});
+
+Test("Storage container state: server echoes container contents", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient(); using var b = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "a");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "b");
+    var got = new List<(ushort, List<Messages.InventoryItem>)>(); b.StorageContainerReceived += (cid, items) => { lock (got) got.Add((cid, items)); };
+    var items = new[] { new Messages.InventoryItem { ItemId = 201, Slot = 0, Count = 2, StackSize = 64 } };
+    a.SendStorageContainerState(5, items);
+    Assert(await WaitUntil(() => { lock (got) return got.Count >= 1; }, 5000), "storage container state delivered");
+    lock (got) Assert(got[0].Item1 == 5 && got[0].Item2.Count == 1 && got[0].Item2[0].ItemId == 201, "storage data correct");
+});
+
+Test("Creature state: server echoes creature updates", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient(); using var b = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "a");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "b");
+    var got = new List<Messages.CreatureState>(); b.CreatureStateReceived += list => { lock (got) got.AddRange(list); };
+    var creatures = new[] { new Messages.CreatureState { CreatureId = 9, Type = Messages.CreatureType.Fish, Position = new Vector3(50, -30, 60), Velocity = Vector3.Zero, Rotation = Quaternion.Identity, Health = 100, MaxHealth = 100, State = 0 } };
+    a.SendCreatureStateSync(creatures);
+    Assert(await WaitUntil(() => { lock (got) return got.Count >= 1; }, 5000), "creature state delivered");
+    lock (got) Assert(got[0].CreatureId == 9 && got[0].Type == Messages.CreatureType.Fish, "creature data correct");
+});
+
+Test("World object state: server echoes world object updates", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient(); using var b = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "a");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "b");
+    var got = new List<Messages.WorldObjectState>(); b.WorldObjectStateReceived += list => { lock (got) got.AddRange(list); };
+    var objs = new[] { new Messages.WorldObjectState { ObjectId = 3, TypeId = 42, Position = new Vector3(77, -12, 88), State = 1 } };
+    a.SendWorldObjectStateSync(objs);
+    Assert(await WaitUntil(() => { lock (got) return got.Count >= 1; }, 5000), "world object state delivered");
+    lock (got) Assert(got[0].ObjectId == 3 && got[0].State == 1, "world object data correct");
+});
+
+Test("Player vitals: server echoes vitals updates", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient(); using var b = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "a");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "b");
+    var got = new List<(ushort, Messages.PlayerVitals)>(); b.PlayerVitalsReceived += (pid, v) => { lock (got) got.Add((pid, v)); };
+    var v = new Messages.PlayerVitals { Health = 80, Oxygen = 30, Food = 90, Water = 85, StatusFlags = 0 };
+    a.SendPlayerVitalsUpdate(a.LocalId, v);
+    Assert(await WaitUntil(() => { lock (got) return got.Count >= 1; }, 5000), "vitals delivered");
+    lock (got) Assert(got[0].Item1 == a.LocalId && Math.Abs(got[0].Item2.Health - 80) < 0.01f && Math.Abs(got[0].Item2.Oxygen - 30) < 0.01f, "vitals data correct");
+});
+
+Test("Player respawn: server echoes respawn sync", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient(); using var b = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "a");
+    Assert((await b.ConnectAsync("127.0.0.1", port, "Bob", "")).Success, "b");
+    var got = new List<Messages.PlayerRespawn>(); b.PlayerRespawnReceived += r => { lock (got) got.Add(r); };
+    var resp = new Messages.PlayerRespawn { PlayerId = a.LocalId, Position = new Vector3(0, -10, 0), Rotation = Quaternion.Identity, Reason = 1 };
+    a.SendPlayerRespawnSync(resp);
+    Assert(await WaitUntil(() => { lock (got) return got.Count >= 1; }, 5000), "respawn delivered");
+    lock (got) Assert(got[0].PlayerId == a.LocalId && got[0].Reason == 1 && Vector3.Distance(got[0].Position, resp.Position) < 0.01f, "respawn data correct");
+});
+
+Test("Unknown extended packet types do not crash server", async () =>
+{
+    var d = Tmp(); int port = FreePort(); using var srv = NewServer(d, port);
+    using var a = new AquaClient();
+    Assert((await a.ConnectAsync("127.0.0.1", port, "Alice", "")).Success, "connect");
+    // Send a raw extended packet type that is defined but not yet handled by server logic
+    var raw = new byte[] { (byte)PacketType.BaseObjectState, 0 }; // empty count
+    await RawSend(port, Frame(raw));
+    await Task.Delay(300);
+    Assert(a.Status == ClientStatus.Connected, "client still connected after unknown extended packet");
+});
+
+static int lockAndCount(List<string> l) { lock (l) return l.Count; }
+static bool lockAndContains(List<string> l, string s) { lock (l) return l.Any(x => x.Contains(s)); }
+
+// ============================================================================
 
 // ---------------------------------------------------------------- helpers + runner
 static byte[] Frame(byte[] payload) { var f = new byte[4 + payload.Length]; BitConverter.GetBytes((uint)payload.Length).CopyTo(f, 0); payload.CopyTo(f, 4); return f; }

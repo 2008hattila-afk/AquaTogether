@@ -142,7 +142,7 @@ namespace AquaTogether.Plugin
                 float dist = Vector3.Distance(localCamera.transform.position, _smoothedPos);
                 string tag = (_targetState.Flags & RemotePlayerFlags.InVehicle) != 0 ? " [V]" : dead ? " [X]" : "";
                 _nameLabel.text = $"{PlayerName}{tag} ({dist:F0}m)";
-                _nameLabel.transform.rotation = Quaternion.LookRotation(_nameLabel.transform.position - localCamera.transform.position);
+                _nameLabel.transform.rotation = Quaternion.LookRotation(localCamera.transform.position - _nameLabel.transform.position);
             }
         }
 

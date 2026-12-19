@@ -119,4 +119,13 @@ public sealed class PacketReader
 
     public Vector3 ReadVector3() => new(ReadSingle(), ReadSingle(), ReadSingle());
     public Quaternion ReadQuaternion() => new(ReadSingle(), ReadSingle(), ReadSingle(), ReadSingle());
+
+    /// <summary>Returns the unread remainder of the packet payload (after the type byte and any already-read fields).</summary>
+    public byte[] GetRemainingPayload()
+    {
+        var remaining = new byte[_data.Length - _pos];
+        if (remaining.Length > 0)
+            Buffer.BlockCopy(_data, _pos, remaining, 0, remaining.Length);
+        return remaining;
+    }
 }

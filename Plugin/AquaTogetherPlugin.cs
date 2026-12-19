@@ -25,6 +25,8 @@ namespace AquaTogether.Plugin
         private SubnauticaBridge _bridge;
         private readonly Dictionary<ushort, RemotePlayerAvatar> _avatars = new Dictionary<ushort, RemotePlayerAvatar>();
         private readonly List<string> _chatLines = new List<string>();
+        private readonly List<RemotePlayerSnapshot> _playerList = new List<RemotePlayerSnapshot>();
+        private Vector2 _playerListScroll;
 
         private bool _showOverlay;
         private Rect _windowRect = new Rect(24, 24, 370, 440);
@@ -70,6 +72,10 @@ namespace AquaTogether.Plugin
             _client.StatusChanged += s => { _lastStatus = s; Logger.LogInfo($"[Net] Status: {s}"); };
             _client.ErrorOccurred += err => { _lastError = err; Logger.LogError($"[Net] {err}"); };
             _client.StateCorrected += corr => Logger.LogWarning($"[Net] Server corrected position to {corr.Position}");
+            _client.PlayerListReceived += list =>
+            {
+                lock (_playerList) { _playerList.Clear(); _playerList.AddRange(list); };
+            };
 
             Logger.LogInfo($"{PluginName} v{PluginVersion} loaded (Protocol v{ProtocolV2Client.ProtocolVersion}). Press {_cfg.ToggleOverlayKey.Value} in-game for overlay.");
 
@@ -194,7 +200,7 @@ namespace AquaTogether.Plugin
         {
             GUILayout.BeginVertical();
 
-            GUILayout.Label($"{L("Állapot", "Status")}: {_lastStatus}  |  Ping: {_client.RoundTripMs} ms  |  {L("Játékosok", "Players")}: {_avatars.Count + (_client.IsConnected ? 1 : 0)}");
+            GUILayout.Label($"{L("Állapot", "Status")}: {_lastStatus}  |  Ping: {_client.RoundTripMs} ms  |  {L("Játékosok", "Players")}: {_avatars.Count + (_client.IsConnected ? 1 : 0)}  |  Proto v{_client.ServerVersion ?? "?"}");
             if (!string.IsNullOrEmpty(_lastError))
             {
                 var prev = GUI.color;
@@ -239,6 +245,26 @@ namespace AquaTogether.Plugin
                 }
             }
             GUILayout.EndHorizontal();
+
+            GUILayout.Space(6);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(L("Játékoslista frissítése", "Refresh player list"), GUILayout.Width(140)) && _client.IsConnected)
+            {
+                _client.RequestPlayerList();
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4);
+            GUILayout.Label(L("Játékoslista", "Player list") + $" ({_playerList.Count})");
+            _playerListScroll = GUILayout.BeginScrollView(_playerListScroll, GUILayout.Height(80));
+            lock (_playerList)
+            {
+                foreach (var p in _playerList)
+                {
+                    GUILayout.Label($"{p.Name} (id {p.Id})");
+                }
+            }
+            GUILayout.EndScrollView();
 
             GUILayout.Space(6);
             GUILayout.Label(_bridge.IsPlayerAvailable

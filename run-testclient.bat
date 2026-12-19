@@ -1,5 +1,6 @@
 @echo off
-REM Usage: run-testclient.bat 127.0.0.1 11000 PlayerName [password]
+REM AquaTogether 1.0.0 - Tesztkliens
+REM Használat: run-testclient.bat 127.0.0.1 11000 JatekosNeve [jelszo]
 setlocal
 cd /d "%~dp0"
-dotnet "%~dp0Build\TestClient\AquaTogether.TestClient.dll" %*
+dotnet "Release\TestClient\AquaTogether.TestClient.dll" %*

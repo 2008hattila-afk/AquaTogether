@@ -9,6 +9,8 @@ public sealed class ServerConfig
     public int Port { get; set; } = ProtocolInfo.DefaultPort;
     /// <summary>Empty = no password.</summary>
     public string Password { get; set; } = "";
+    /// <summary>Optional admin password for server commands (kick, ban, save, stop, etc.). Empty = admin disabled.</summary>
+    public string AdminPassword { get; set; } = "";
     public int MaxPlayers { get; set; } = 4;
     public string WorldName { get; set; } = "world1";
     public string DataDirectory { get; set; } = "data";
@@ -32,6 +34,7 @@ public sealed class ServerConfig
         if (string.IsNullOrWhiteSpace(WorldName) || WorldName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new InvalidDataException("WorldName contains invalid characters");
         if (MaxSpeedMetersPerSecond <= 0 || DayLengthSeconds <= 0) throw new InvalidDataException("Speed/day length must be positive");
         if (ServerName.Length is < 1 or > 64) throw new InvalidDataException("ServerName must be 1-64 characters");
+        if (AdminPassword.Length > 64) throw new InvalidDataException("AdminPassword must be at most 64 characters");
     }
 
     public static ServerConfig LoadOrCreate(string path)

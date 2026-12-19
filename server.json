@@ -1,0 +1,15 @@
+{
+  "ServerName": "AquaTogether Server",
+  "Port": 11000,
+  "Password": "",
+  "MaxPlayers": 4,
+  "WorldName": "world1",
+  "DataDirectory": "data",
+  "TickRateHz": 20,
+  "AutosaveMinutes": 5,
+  "BackupsToKeep": 10,
+  "MaxSpeedMetersPerSecond": 60,
+  "DayLengthSeconds": 1200,
+  "ReconnectGraceSeconds": 120,
+  "IdleTimeoutSeconds": 15
+}

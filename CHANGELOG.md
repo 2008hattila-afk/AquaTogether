@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.0.0 – Stabil kiadás: Admin rendszer, bővített protokoll (jármű, bázis, leltár, élőlények, életjelek, újraélesztés), 27 teszt
+
+### Új funkciók
+
+- **Szerver admin rendszer:**
+  - `/login <jelszo>` – admin hitelesítés (Rfc2898DeriveBytes Pbkdf2-SHA256, 20000 iteráció, fix-idő összehasonlítás)
+  - `/kick <név>` – játékos kikickelése
+  - `/ban <név>` – játékos tiltása (kick + névlefrakció újraacsatlakozáskor)
+  - `/save` – világmentés kézi indítása
+  - `/status` – szerver állapota (online játékosok, uptime, világidő)
+  - `/list` – online játékosok listája azonosítókkal
+  - `/stop` – szerver leállítása
+  - `/settime <másodperc>` – világórának manuális beállítása
+  - Hitelesítés 10 percig érvényes; hitelesítés nélkül az összes parancs elutasítva
+  - Admin jelszó a `ServerConfig.AdminPassword` bolster beállítható
+
+- **Bővített protokoll típusok (IDs 128–255):**
+  - `VehicleState` / `VehicleEnter` / `VehicleLeave` – jármű állapot, be/kilépés
+  - `BaseObjectPlace` / `BaseObjectRemove` / `BaseObjectState` – bázisélem építés/törlés/állapot
+  - `InventoryItem` / `StorageContainerState` – leltár frissítés, tárolótároló tartalma
+  - `CreatureState` – élőlény állapota, pozíció, egészség
+  - `WorldObjectState` – világobjektum (forráscsomópont) állapota
+  - `PlayerVitals` – életjelek (életerő, oxigén, étel, víz, állapotjelzők)
+  - `PlayerRespawn` – újraélesztés szinkron
+  - Ismeretlen bővített csomagtípusok szerveroldalilem gracefully kerülnek figyelmen kívül (nem összeolvasztják a szervert)
+
+- **AquaClient bővítése:**
+  - Események: `VehicleStateReceived`, `VehicleEnterReceived`, `VehicleLeaveReceived`, `BaseObjectStateReceived`, `BaseObjectRemoveReceived`, `InventoryItemReceived`, `StorageContainerReceived`, `CreatureStateReceived`, `WorldObjectStateReceived`, `PlayerVitalsReceived`, `PlayerRespawnReceived`
+  - Küldők: `SendVehicleState`, `SendVehicleEnter`, `SendVehicleLeave`, `SendBaseObjectPlace`, `SendBaseObjectRemove`, `SendInventoryItemUpdate`, `SendStorageContainerState`, `SendCreatureStateSync`, `SendWorldObjectStateSync`, `SendPlayerVitalsUpdate`, `SendPlayerRespawnSync`
+
+- **Build rendszerrendszer:**
+  - `build-all.bat` – összes net8.0 projekt fordítása, tesztek futtatása, kiszolgáló és indító kiadása
+  - `build-plugin.bat` – Subnautica plugin fordítása a felhasználó saját legális telepítése ellen
+
+- **Tesztek:** 16 → 27 automatizált teszt (11 új: admin /login, /kick, /ban, /save, /status, /list, /settime, hitelesítés nélkül, jármű, bázisobjektum, leltár, tároló, élőlény, világobjektum, életjelek, újraélesztés, ismeretlen csomagtípusok)
+
+### Javítások
+
+- `AquaClient.OnPacket` – bővített csomagtípusok (128+) kezelése eseményekkel, nem dob `ProtocolException`-ot
+- `GameServer.OnPacket` – bővített csomagtípusok gracefully figyelmen kívül hagyása (játékoldali kezelő még nincs implementálva)
+
+### Ismert korlátok
+
+- A **két valódi Subnautica-kliensen** történő élő játékbeli tesztelés még nem történt meg.
+- A TCP forgalom nincs titkosítva (csak a jelszó hitelesítése kihívás–válasz alapú).
+- A bővített protokoll típusok (jármű, bázis, leltár, élőlények) szerveroldali kezelése csak alaposan fogadja el a csomagokat, de nincs játékoldali integráció (még nincs Subnautica bridge).
+
 ## 0.2.0 – Teljes projektjavítás, Protokoll v2, WPF Launcher és Subnautica plugin prototípus
 
 ### Javítások

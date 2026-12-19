@@ -1,66 +1,85 @@
-# AquaTogether 0.2.0
+# AquaTogether 1.0.0
 
 Független, eredeti hálózati architektúrára épülő **kooperatív multiplayer projekt az eredeti Subnautica (2018 / Legacy, Unity Mono) PC-verzióhoz**.
 Nem használ és nem tartalmaz Nitroxot, nem másol belőle kódot, nem kerüli meg a DRM-et vagy a licencellenőrzést, és **nem tartalmaz jogosulatlan Subnautica-játékfájlokat**.
 
-> ## ⚠ Őszinte állapotjelentés (v0.2.0)
-> - **Ami elkészült, Windows 11-en lefordítva és tesztelve van:** a **Protokoll v2** alapú szerver, kliens, hálózati réteg, telepítésfelismerő, a **WPF Launcher** (`Build\Launcher\AquaTogether.exe`) és **16/16 automatizált teszt**.
+## 📥 Letöltés (Windows 11)
+
+A végleges, használható Windows kiadás a GitHub Releases oldalon érhető el:
+
+**[GitHub Releases – AquaTogether v1.0.0](https://github.com/2008hattila-afk/AquaTogether/releases)**
+
+Csatolt fájl: `AquaTogether-1.0.0-Windows.zip` (teljes használható kiadás: Launcher, Szerver, Tesztkliens, Tesztek, konfiguráció és telepítési útmutató).
+
+## ⚠ Őszinte állapotjelentés (v1.0.0)
+
+> - **Ami elkészült, Windows 11-en lefordítva és tesztelve van:** a **Protokoll v2** alapú szerver, kliens, hálózati réteg, szerver admin rendszer (`/login`, `/kick`, `/ban`, `/save`, `/status`, `/list`, `/stop`, `/settime`), bővített protokoll típusok (jármű, bázisobjektum, leltár, tároló, élőlény, világobjektum, életjelek, újraélesztés), telepítésfelismerő, a **WPF Launcher** (`Release\Launcher\AquaTogether.exe`) és automatizált tesztek.
 > - **Ami prototípus:** a **Subnautica (2018) BepInEx 5 + Harmony plugin** (`Plugin/AquaTogether.Plugin.csproj`) – tartalmazza a pozíció/sebesség/forgás szinkront, az interpolált 3D búvár-avatárt és az F8 játékon belüli ablakot.
 > - **Ami MÉG NEM történt meg:** **két valódi Subnautica-kliensen történő élő játékbeli tesztelés.** A plugin lefordításához és kipróbálásához a saját, legális Subnautica (2018) telepítésed + BepInEx 5 kell (`build-plugin.bat`). Amíg ez nem történik meg, a játékbeli multiplayer **nem tekinthető késznek**.
 
-## Funkciók valós állapota (0.2.0)
+## Funkciók valós állapota (1.0.0)
 
 | Terület | Állapot | Megjegyzés |
-|---|---|---|
-| Dedikált szerver (TCP, Protokoll v2) | ✅ kész, tesztelt | 2–8 játékos, jelszó, 5 hibás próba → 30 mp tiltás, `status` parancs |
-| Hitelesítés | ✅ kész, tesztelt | kihívás–válasz (PBKDF2-HMAC-SHA256 + HMAC-SHA256). **A forgalom nem titkosított.** |
-| Játékos-állapot szinkron (pozíció, sebesség, forgás, életjelek, jelzők) | ◐ hálózati szinten kész, plugin prototípus | élő 2-klienses Subnautica teszt szükséges |
-| Kliensoldali távoli avatár (`RemotePlayerAvatar`) | ◐ prototípus | 3D primitív búvár + névcímke + távolság + dead-reckoning interpoláció |
-| Szerver-oldali validáció | ✅ kész, tesztelt | tartományok, sebességellenőrzés, NaN/∞ és hibás csomagok kezelése |
-| Újracsatlakozás | ✅ kész, tesztelt | token alapú, mentett állapot visszaadása `ServerWelcome`-ban |
-| `PlayerListRequest` / `PlayerListResponse` | ✅ kész, tesztelt | igény szerinti játékoslista-szinkron |
-| Világmentés + backup + v1→v2 migráció | ◐ részleges | játékos-rekordok + világóra; világobjektumok még nincsenek |
-| Chat | ✅ kész, tesztelt | szűrt, rate-limitelt |
-| Telepítésfelismerő (+ BepInEx 5 / plugin verzióérzékelés) | ✅ kész, tesztelt | csak olvas; magyar/angol üzenetek |
-| Windows 11 WPF Launcher (HU/EN) | ✅ **fordítva** (`0 Warning, 0 Error`) | státuszpontok, hibasávok, élő kapcsolati napló, sötét `ComboBox`, plugin másolás |
-| Leltár, bázisépítés, élőlények, járművek, nyersanyagok | ❌ tervezett | későbbi verziókban |
+|---------|---------|------------|
+| Dedikált szerver (TCP, Protokoll v2) | ✅ kész, tesztelt | 2–8 játékos, jelszó, admin parancsok |
+| Szerver admin parancsok | ✅ kész, tesztelt | `/login`, `/kick`, `/ban`, `/save`, `/status`, `/list`, `/stop`, `/settime` |
+| Hitelesítés | ✅ kész, tesztelt | Kihívás–válasz (PBKDF2-HMAC-SHA256). **A forgalom nem titkosított.** |
+| Játékoslista szinkron | ✅ kész, tesztelt | Igény szerinti, leválasztás propagációval |
+| Chat | ✅ kész, tesztelt | Szűrt, rate-limitelt |
+| Újracsatlakozás | ✅ kész, tesztelt | Token alapú |
+| Windows 11 WPF Launcher (HU/EN) | ✅ kész | `Release\Launcher\AquaTogether.exe` |
+| Bővített protokoll (jármű, bázis, leltár, tároló, élőlény, világobjektum, életjelek, újraélesztés) | ✅ hálózati szinten kész | Játékoldali integráció hiányzik |
+| Subnautica BepInEx 5 plugin | ◐ prototípus | Saját telepítés ellen fordítható |
+| Két valódi Subnautica kliens közötti játékbeli teszt | ❌ **Még nem történt meg** | Élő 2-kliennes teszt szükséges |
 
 ## Projektstruktúra
 
-```text
+```
 Launcher/         Windows 11 WPF indító (net8.0-windows, HU/EN)
 Server/           Dedikált TCP szerver (net8.0)
 Client/           Játékmotor-független kliens (net8.0)
-Network/          Keretezett TCP kapcsolat, bájt/csomag számlálók (net8.0)
-Shared/           Protokoll v2, PlayerState (Velocity!), képességmaszk (net8.0)
-GameIntegration/  Telepítés- és BepInEx/plugin-felismerő, funkciókatalógus (net8.0)
+Network/          Keretezett TCP kapcsolat (net8.0)
+Shared/           Protokoll v2, PlayerState (net8.0)
+GameIntegration/  Telepítés- és BepInEx/plugin-felismerő (net8.0)
 Plugin/           Subnautica (2018) BepInEx 5 + Harmony prototípus (net472)
-TestClient/       Konzolos tesztkliens / úszó bot (net8.0)
-Tests/            16 automatizált teszt (net8.0)
+TestClient/       Konzolos tesztkliens (net8.0)
+Tests/            Automatizált tesztek (net8.0)
 Documentation/    Architektúra, Protokoll v2, Játékintegráció, Hibaelhárítás
-Build/            Előre fordított: Launcher, Server, TestClient, Tests
+Release/          Önmagában futó Windows kiadás (Launcher self-contained)
 ```
 
 ## Gyors kipróbálás (Windows 11)
 
-1. Telepítsd a **.NET 8 Desktop Runtime**-ot: https://dotnet.microsoft.com/download/dotnet/8.0
-2. Indítsd el a Launchert: **`Build\Launcher\AquaTogether.exe`**
-3. Vagy parancssorból:
-   - Szerver: `run-server.bat --password titok --max 4`
-   - Két tesztkliens: `run-testclient.bat 127.0.0.1 11000 Alice titok` és `run-testclient.bat 127.0.0.1 11000 Bob titok`
-   - Automatizált tesztek: `run-tests.bat`
+### Előre fordított kiadással (ajánlott)
 
-Részletes magyar telepítési útmutató: [INSTALL_HU.md](INSTALL_HU.md).
-Subnautica plugin fordítása a saját telepítésed ellen: [Documentation/GAME_INTEGRATION.md](Documentation/GAME_INTEGRATION.md).
-Hibaelhárítás: [Documentation/TROUBLESHOOTING_HU.md](Documentation/TROUBLESHOOTING_HU.md).
+1. Töltsd le az `AquaTogether-1.0.0-Windows.zip` fájlt a [GitHub Releases](https://github.com/2008hattila-afk/AquaTogether/releases) oldalaról.
+2. Csomagold ki egy írható mappába, pl. `C:\AquaTogether` (ne a `Program Files`-ba).
+3. Indítsd el a Launchert:
+   ```
+   Release\Launcher\AquaTogether.exe
+   ```
 
-## Fordítás
+### Konzolos használat
+
+- Szerver: `run-server.bat --jelszo titok --max 4 --port 11000`
+- Két tesztkliens (két ablakban):
+  `run-testclient.bat 127.0.0.1 11000 Alice titok`
+  `run-testclient.bat 127.0.0.1 11000 Bob titok`
+- Automatizált tesztek: `run-tests.bat`
+
+## Forráskódból való fordítás
 
 ```bat
 build-all.bat
 build-plugin.bat "C:\Utvonal\A\Sajat\Subnauticahoz"
 ```
-A `AquaTogether.sln` minden projektje (a WPF Launcherrel együtt) **Windows 11-en, .NET 8.0.428 SDK-val lefordítva: 0 hiba, 0 figyelmeztetés**.
+
+A `AquaTogether.sln` minden projektje Windows 11-en, .NET 8.0.428 SDK-val lefordítva.
+
+Részletes magyar telepítési útmutató: [INSTALL_HU.md](INSTALL_HU.md).
+Subnautica plugin fordítása: [Documentation/PLUGIN_BUILD_AND_TESTING.md](Documentation/PLUGIN_BUILD_AND_TESTING.md).
+Hibaelhárítás: [Documentation/TROUBLESHOOTING_HU.md](Documentation/TROUBLESHOOTING_HU.md).
 
 ## Licenc / jogi megjegyzés
-A Subnautica az Unknown Worlds Entertainment védjegye; az AquaTogether nem hivatalos és nem tartalmaz játékfájlokat. Saját, legálisan megvásárolt példány szükséges hozzá.
+
+A Subnautica az Unknown Worlds Entertainment védjegye; az AquaTogether nem hivatalos és nem tartalmaz játékfájlokat. Saját, legálisan megvásárolt Subnautica példány szükséges a plugin használatához.

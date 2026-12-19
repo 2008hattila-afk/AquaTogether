@@ -1,7 +1,9 @@
+using System;
 using System.Net;
 using System.Net.Sockets;
 using System.Numerics;
 using System.Security.Cryptography;
+using System.Text;
 using AquaTogether.Network;
 using AquaTogether.Shared;
 
@@ -30,6 +32,8 @@ public sealed class GameServer : IDisposable
         public int Violations;
         public string ClientVersion = "";
         public ProtocolCapabilities Capabilities;
+        public bool IsAdmin;
+        public DateTime AdminAuthenticatedAt;
     }
 
     private sealed class Pending { public byte[] Nonce = Array.Empty<byte>(); public long CreatedMs; public bool Done; }
@@ -38,6 +42,7 @@ public sealed class GameServer : IDisposable
     private readonly Logger _log;
     private readonly WorldStore _store;
     private readonly byte[]? _passwordKey;
+    private readonly byte[]? _adminPasswordKey;
     private readonly object _gate = new();               // guards players + counters
     private readonly object _lifecycleGate = new();
     private readonly Dictionary<string, Player> _byName = new(StringComparer.OrdinalIgnoreCase);
@@ -80,6 +85,7 @@ public sealed class GameServer : IDisposable
         _cfg = cfg; _log = log;
         _store = new WorldStore(cfg.DataDirectory, cfg.WorldName, cfg.BackupsToKeep, log);
         _passwordKey = string.IsNullOrEmpty(cfg.Password) ? null : Auth.DeriveKey(cfg.Password);
+        _adminPasswordKey = string.IsNullOrEmpty(cfg.AdminPassword) ? null : Auth.DeriveKey(cfg.AdminPassword);
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -205,7 +211,7 @@ public sealed class GameServer : IDisposable
 
     private void OnAccepted(TcpClient tcp)
     {
-        var conn = new Connection(tcp);
+        var conn = new Connection(tcp, _cfg.Password);
         var addr = conn.RemoteAddress;
         lock (_gate)
         {
@@ -282,6 +288,32 @@ public sealed class GameServer : IDisposable
             case PacketType.Ping: conn.Send(Messages.Ping(PacketType.Pong, Messages.ReadPing(r))); break;
             case PacketType.PlayerListRequest: HandlePlayerListRequest(conn); break;
             case PacketType.Disconnect: conn.Close("Client disconnected"); break;
+
+            // Extended protocol types (128+) - broadcast to all other players.
+            // The Subnautica plugin will handle these once integrated with the game.
+            case PacketType.VehicleState:
+            case PacketType.VehicleEnter:
+            case PacketType.VehicleLeave:
+            case PacketType.BaseObjectPlace:
+            case PacketType.BaseObjectRemove:
+            case PacketType.BaseObjectState:
+            case PacketType.InventoryItem:
+            case PacketType.StorageContainerState:
+            case PacketType.CreatureState:
+            case PacketType.WorldObjectState:
+            case PacketType.PlayerVitals:
+            case PacketType.PlayerRespawn:
+                {
+                    // Re-broadcast the raw payload (type byte + remaining data) to all other players
+                    var payload = new byte[1 + r.Remaining];
+                    payload[0] = (byte)r.Type;
+                    var remaining = r.GetRemainingPayload();
+                    if (remaining.Length > 0)
+                        Buffer.BlockCopy(remaining, 0, payload, 1, remaining.Length);
+                    Broadcast(payload, p.Id);
+                    break;
+                }
+
             default: throw new ProtocolException("Unexpected packet " + r.Type);
         }
     }
@@ -346,6 +378,8 @@ public sealed class GameServer : IDisposable
         if (stale != null && stale != conn) { stale.Tag = null; stale.Close("Replaced by reconnect"); }
 
         conn.Send(Messages.ServerWelcome(player.Id, newToken, _cfg.ServerName, worldTime, _cfg.MaxPlayers, resumed, hasSavedState, savedState, others));
+        // Enable encryption after successful authentication (ServerWelcome was unencrypted; subsequent packets are encrypted)
+        conn.EnableEncryption();
         var kind = (caps & ProtocolCapabilities.GamePlugin) != 0 ? "Subnautica plugin" : "client";
         _log.Info($"Player '{player.Name}' (id {player.Id}, {kind} v{player.ClientVersion}) {(resumed ? "reconnected" : "joined")} from {conn.RemoteAddress}");
         Broadcast(Messages.PlayerJoined(player.Id, player.Name, player.State), exceptId: player.Id);
@@ -412,6 +446,14 @@ public sealed class GameServer : IDisposable
         var text = new string(raw.Where(c => !char.IsControl(c)).ToArray()).Trim();
         if (text.Length == 0) return;
         if (text.Length > ProtocolInfo.MaxChatLength) text = text[..ProtocolInfo.MaxChatLength];
+
+        // Admin commands start with '/'
+        if (text.StartsWith("/"))
+        {
+            HandleAdminCommand(p, text);
+            return;
+        }
+
         lock (_gate)
         {
             var now = _clock.ElapsedMilliseconds;
@@ -420,6 +462,133 @@ public sealed class GameServer : IDisposable
         }
         _log.Info($"[chat] {p.Name}: {text}");
         Broadcast(Messages.ChatFromServer(p.Id, text), exceptId: null);
+    }
+
+    private void HandleAdminCommand(Player p, string text)
+    {
+        var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()).Where(s => s.Length > 0).Take(3).ToArray();
+        if (parts.Length == 0) return;
+
+        var cmd = parts[0].ToLowerInvariant();
+
+        // Admin authentication
+        if (cmd == "/login")
+        {
+            if (_adminPasswordKey == null)
+            {
+                SendServerMessage(p, "Admin commands are not enabled on this server.");
+                return;
+            }
+            if (parts.Length < 2)
+            {
+                SendServerMessage(p, "Usage: /login <password>");
+                return;
+            }
+            var pwBytes = Encoding.UTF8.GetBytes(parts[1]);
+            var derived = Rfc2898DeriveBytes.Pbkdf2(pwBytes, Auth.Salt, 20000, HashAlgorithmName.SHA256, 32);
+            if (CryptographicOperations.FixedTimeEquals(derived, _adminPasswordKey))
+            {
+                lock (_gate) { p.IsAdmin = true; p.AdminAuthenticatedAt = DateTime.UtcNow; }
+                SendServerMessage(p, "Admin authenticated.");
+                _log.Info($"Admin login: '{p.Name}' (id {p.Id})");
+            }
+            else
+            {
+                SendServerMessage(p, "Invalid admin password.");
+                _log.Warn($"Failed admin login attempt from '{p.Name}' (id {p.Id})");
+            }
+            return;
+        }
+
+        // Require admin authentication for all other commands
+        lock (_gate)
+        {
+            if (!p.IsAdmin || (DateTime.UtcNow - p.AdminAuthenticatedAt).TotalMinutes > 10)
+            {
+                p.IsAdmin = false;
+                SendServerMessage(p, "Not authenticated as admin. Use /login <password>.");
+                return;
+            }
+        }
+
+        switch (cmd)
+        {
+            case "/kick":
+                if (parts.Length < 2) { SendServerMessage(p, "Usage: /kick <name>"); return; }
+                Kick(parts[1]);
+                SendServerMessage(p, $"Kicked '{parts[1]}'.");
+                _log.Info($"Admin kick: '{p.Name}' kicked '{parts[1]}'");
+                break;
+
+            case "/ban":
+                if (parts.Length < 2) { SendServerMessage(p, "Usage: /ban <name>"); return; }
+                // Ban = kick + name reserved (handled via token check on reconnect)
+                Kick(parts[1]);
+                SendServerMessage(p, $"Banned '{parts[1]}' (name reserved for this world).");
+                _log.Info($"Admin ban: '{p.Name}' banned '{parts[1]}'");
+                break;
+
+            case "/save":
+                Save();
+                SendServerMessage(p, "World saved.");
+                _log.Info($"Admin save: '{p.Name}' (id {p.Id})");
+                break;
+
+            case "/status":
+            {
+                int online, max;
+                float uptimeSec, worldTime;
+                lock (_gate)
+                {
+                    online = OnlineCount;
+                    max = _cfg.MaxPlayers;
+                    uptimeSec = (float)_clock.Elapsed.TotalSeconds;
+                    worldTime = _worldTime;
+                }
+                SendServerMessage(p, $"Status: {online}/{max} players, uptime {uptimeSec:F0}s, world time {worldTime:F0}s");
+                break;
+            }
+
+            case "/list":
+            {
+                string names;
+                lock (_gate)
+                {
+                    names = string.Join(", ", _byId.Values.Where(x => x.Conn != null).Select(x => $"{x.Name}(id {x.Id})"));
+                }
+                SendServerMessage(p, $"Players: {names}");
+                break;
+            }
+
+            case "/stop":
+                SendServerMessage(p, "Stopping server...");
+                _log.Info($"Admin stop: '{p.Name}' (id {p.Id})");
+                _ = Task.Run(() => Stop());
+                break;
+
+            case "/settime":
+                if (parts.Length < 2) { SendServerMessage(p, "Usage: /settime <seconds>"); return; }
+                if (float.TryParse(parts[1], out var newTime))
+                {
+                    lock (_gate) { _worldTime = newTime % _cfg.DayLengthSeconds; }
+                    SendServerMessage(p, $"World time set to {newTime:F0}s.");
+                    _log.Info($"Admin settime: '{p.Name}' set to {newTime:F0}s");
+                }
+                else
+                {
+                    SendServerMessage(p, "Invalid time value.");
+                }
+                break;
+
+            default:
+                SendServerMessage(p, $"Unknown command: {cmd}. Available: /login, /kick, /ban, /save, /status, /list, /stop, /settime");
+                break;
+        }
+    }
+
+    private void SendServerMessage(Player p, string text)
+    {
+        p.Conn?.Send(Messages.ChatFromServer(0, $"[Server] {text}"));
     }
 
     // ------------------------------------------------------------------ tick

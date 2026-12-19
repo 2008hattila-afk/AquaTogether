@@ -9,7 +9,7 @@ namespace AquaTogether.Shared;
 /// </summary>
 public static class Auth
 {
-    private static readonly byte[] Salt = Encoding.UTF8.GetBytes("AquaTogether.Auth.v1");
+    public static readonly byte[] Salt = Encoding.UTF8.GetBytes("AquaTogether.Auth.v1");
 
     public static byte[] DeriveKey(string password)
         => Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password ?? string.Empty), Salt, 20000, HashAlgorithmName.SHA256, 32);
