@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Subnautica (2018 / Legacy Unity Mono) + BepInEx 5.4.x targets .NET Framework 4.7.2 -->
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>AquaTogether.Plugin</AssemblyName>
+    <RootNamespace>AquaTogether.Plugin</RootNamespace>
+    <Version>0.2.0</Version>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+
+    <!-- Point SubnauticaDir to YOUR OWN legitimate Subnautica (2018) installation folder.
+         Example: dotnet build Plugin -c Release -p:SubnauticaDir="C:\Program Files (x86)\Steam\steamapps\common\Subnautica" -->
+    <SubnauticaDir Condition="'$(SubnauticaDir)' == ''">$(SUBNAUTICA_DIR)</SubnauticaDir>
+    <SubnauticaManaged>$(SubnauticaDir)\Subnautica_Data\Managed</SubnauticaManaged>
+    <BepInExCore>$(SubnauticaDir)\BepInEx\core</BepInExCore>
+  </PropertyGroup>
+
+  <Target Name="ValidateGameRefs" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(SubnauticaDir)' == ''"
+           Text="SubnauticaDir is not set. Pass -p:SubnauticaDir=&quot;C:\Path\To\Subnautica&quot; or set the SUBNAUTICA_DIR environment variable (using your own legal installation)." />
+    <Error Condition="!Exists('$(BepInExCore)\BepInEx.dll')"
+           Text="BepInEx.dll not found at '$(BepInExCore)\BepInEx.dll'. Install BepInEx 5 (Unity Mono x64) into your Subnautica folder first." />
+    <Error Condition="!Exists('$(BepInExCore)\0Harmony.dll')"
+           Text="0Harmony.dll not found at '$(BepInExCore)\0Harmony.dll'. BepInEx 5 includes 0Harmony.dll in BepInEx\core." />
+    <Error Condition="!Exists('$(SubnauticaManaged)\Assembly-CSharp.dll')"
+           Text="Assembly-CSharp.dll not found at '$(SubnauticaManaged)\Assembly-CSharp.dll'." />
+  </Target>
+
+  <ItemGroup>
+    <Reference Include="BepInEx">
+      <HintPath>$(BepInExCore)\BepInEx.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(BepInExCore)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(SubnauticaManaged)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Unity 5.6 / early 2018 monolithic UnityEngine.dll -->
+    <Reference Include="UnityEngine" Condition="Exists('$(SubnauticaManaged)\UnityEngine.dll')">
+      <HintPath>$(SubnauticaManaged)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- Unity 2018/2019 modular assemblies (referenced only if present in your build) -->
+    <Reference Include="UnityEngine.CoreModule" Condition="Exists('$(SubnauticaManaged)\UnityEngine.CoreModule.dll')">
+      <HintPath>$(SubnauticaManaged)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.PhysicsModule" Condition="Exists('$(SubnauticaManaged)\UnityEngine.PhysicsModule.dll')">
+      <HintPath>$(SubnauticaManaged)\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule" Condition="Exists('$(SubnauticaManaged)\UnityEngine.IMGUIModule.dll')">
+      <HintPath>$(SubnauticaManaged)\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule" Condition="Exists('$(SubnauticaManaged)\UnityEngine.TextRenderingModule.dll')">
+      <HintPath>$(SubnauticaManaged)\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule" Condition="Exists('$(SubnauticaManaged)\UnityEngine.InputLegacyModule.dll')">
+      <HintPath>$(SubnauticaManaged)\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
